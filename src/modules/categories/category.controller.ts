@@ -19,16 +19,23 @@ export const listCategories: RequestHandler = async (req, res, next) => {
 
 export const createCategory: RequestHandler = async (req, res, next) => {
   try {
-    ok(res, await Category.create({ ...req.body, businessId: req.business!.id, slug: slugify(req.body.name) }), "Category created", 201);
+    const slug = slugify(req.body.name);
+    const existing = await Category.exists({ businessId: req.business!.id, slug, status: "ACTIVE" });
+    if (existing) throw new AppError("CONFLICT", "A category with this name already exists", 409);
+    ok(res, await Category.create({ ...req.body, businessId: req.business!.id, slug }), "Category created", 201);
   } catch (error) {
-    next(error);
+    next(toCategoryError(error));
   }
 };
 
 export const updateCategory: RequestHandler = async (req, res, next) => {
   try {
     const update = { ...req.body };
-    if (typeof update.name === "string") update.slug = slugify(update.name);
+    if (typeof update.name === "string") {
+      update.slug = slugify(update.name);
+      const existing = await Category.exists({ businessId: req.business!.id, slug: update.slug, status: "ACTIVE", _id: { $ne: req.params.id } });
+      if (existing) throw new AppError("CONFLICT", "A category with this name already exists", 409);
+    }
     const category = await Category.findOneAndUpdate(
       { _id: req.params.id, businessId: req.business!.id },
       update,
@@ -37,7 +44,7 @@ export const updateCategory: RequestHandler = async (req, res, next) => {
     if (!category) throw new AppError("NOT_FOUND", "Category not found", 404);
     ok(res, category, "Category updated");
   } catch (error) {
-    next(error);
+    next(toCategoryError(error));
   }
 };
 
@@ -50,3 +57,11 @@ export const archiveCategory: RequestHandler = async (req, res, next) => {
     next(error);
   }
 };
+
+function toCategoryError(error: unknown) {
+  if (error instanceof AppError) return error;
+  if (typeof error === "object" && error && "code" in error && (error as { code?: number }).code === 11000) {
+    return new AppError("CONFLICT", "A category with this name already exists", 409);
+  }
+  return error;
+}
