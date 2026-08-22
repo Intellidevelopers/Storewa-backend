@@ -72,14 +72,37 @@ export async function checkoutStore(slug: string, input: any, idempotencyKey: st
     await reserveInventory(String(business._id), snapshots.map((i: any) => ({ productId: String(i.productId), quantity: i.quantity })), String(order._id), session);
     if (discount) await discount.updateOne({ $inc: { usageCount: 1 } }, { session });
     const reference = `stw_${nanoid(24)}`;
+    const subaccountCode =
+      business.kyc?.status === "VERIFIED" && business.paystackSubaccount?.active !== false
+        ? business.paystackSubaccount?.code
+        : undefined;
     transaction = await Transaction.create(
-      [{ businessId: business._id, customerId: customer._id, orderId: order._id, reference, type: "ORDER_PAYMENT", amount: total, currency: business.currency, status: "PENDING" }],
+      [
+        {
+          businessId: business._id,
+          customerId: customer._id,
+          orderId: order._id,
+          reference,
+          type: "ORDER_PAYMENT",
+          amount: total,
+          currency: business.currency,
+          status: "PENDING",
+          subaccountCode,
+        },
+      ],
       { session }
     ).then((docs) => docs[0]);
     order.paymentReference = reference;
     await order.save({ session });
   });
   await session.endSession();
-  const authorization = await paystackProvider.initializePayment({ email: input.customer.email || `${input.customer.phone}@storewa.local`, amount: order.total, reference: transaction.reference, callbackUrl: input.callbackUrl, metadata: { orderId: String(order._id), businessId: String(business._id) } });
+  const authorization = await paystackProvider.initializePayment({
+    email: input.customer.email || `${input.customer.phone}@storewa.local`,
+    amount: order.total,
+    reference: transaction.reference,
+    callbackUrl: input.callbackUrl,
+    metadata: { orderId: String(order._id), businessId: String(business._id) },
+    subaccountCode: transaction.subaccountCode,
+  });
   return { order, transaction, authorization };
 }

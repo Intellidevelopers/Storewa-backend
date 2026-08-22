@@ -54,3 +54,17 @@ export const updateBusinessSchema = z.object({
     settings: businessSettingsSchema.optional()
   })
 });
+
+export const kycSchema = z.object({
+  body: z.object({
+    registrationNumber: z.string().trim().min(2).optional(),
+    legalOwnerName: z.string().trim().min(2),
+    bvn: z.string().regex(/^\d{11}$/, "BVN must be 11 digits"),
+    dateOfBirth: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Date of birth must be YYYY-MM-DD"),
+    idDocumentUrl: z.string().url().optional(),
+    addressDocumentUrl: z.string().url().optional(),
+    settlementBank: z.string().trim().min(2),
+    bankName: z.string().trim().min(2).optional(),
+    accountNumber: z.string().regex(/^\d{10}$/, "Account number must be 10 digits")
+  })
+});

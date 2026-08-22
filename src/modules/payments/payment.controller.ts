@@ -1,5 +1,7 @@
 import type { RequestHandler } from "express";
+import { Types } from "mongoose";
 import { nanoid } from "nanoid";
+import { MERCHANT_SHARE_RATE, PLATFORM_COMMISSION_RATE, paymentConfig } from "../../config/payment.js";
 import { AppError } from "../../shared/errors/AppError.js";
 import { pagination } from "../../shared/pagination/pagination.js";
 import { ok } from "../../shared/utils/http.js";
@@ -104,34 +106,46 @@ export const setupSettlementAccount: RequestHandler = async (req, res, next) => 
 export const getBalance: RequestHandler = async (req, res, next) => {
   try {
     const businessId = req.business!.id;
+    const businessObjectId = new Types.ObjectId(businessId);
 
-    // Successful orders
-    const successPayments = await Transaction.find({
-      businessId,
-      type: "ORDER_PAYMENT",
-      status: "SUCCESS"
-    }).lean();
+    const [paymentTotals, withdrawalTotals] = await Promise.all([
+      Transaction.aggregate([
+        { $match: { businessId: businessObjectId, type: "ORDER_PAYMENT", status: "SUCCESS" } },
+        {
+          $group: {
+            _id: null,
+            totalRevenue: { $sum: "$amount" },
+            commissionAmount: { $sum: "$commissionAmount" },
+            merchantShare: { $sum: "$merchantShare" },
+            paystackFees: { $sum: "$paystackFee" },
+          },
+        },
+      ]),
+      Transaction.aggregate([
+        { $match: { businessId: businessObjectId, type: "WITHDRAWAL", status: { $in: ["SUCCESS", "PENDING"] } } },
+        {
+          $group: {
+            _id: "$status",
+            amount: { $sum: "$amount" },
+          },
+        },
+      ]),
+    ]);
 
-    const totalRevenue = successPayments.reduce((sum, tx) => sum + tx.amount, 0);
-    const commissionAmount = totalRevenue * 0.20;
-    const merchantShare = totalRevenue * 0.80;
-
-    // Successful and Pending withdrawals
-    const withdrawals = await Transaction.find({
-      businessId,
-      type: "WITHDRAWAL",
-      status: { $in: ["SUCCESS", "PENDING"] }
-    }).lean();
-
-    const withdrawnAmount = withdrawals.reduce((sum, tx) => sum + tx.amount, 0);
-    const withdrawableBalance = Math.max(0, merchantShare - withdrawnAmount);
+    const payments = paymentTotals[0] || {};
+    const pendingWithdrawalAmount = withdrawalTotals.find((row) => row._id === "PENDING")?.amount || 0;
+    const withdrawnAmount = withdrawalTotals.find((row) => row._id === "SUCCESS")?.amount || 0;
+    const merchantShare = payments.merchantShare || 0;
+    const withdrawableBalance = Math.max(0, merchantShare - withdrawnAmount - pendingWithdrawalAmount);
 
     ok(res, {
-      totalRevenue,
-      commissionRate: 0.20,
-      commissionAmount,
+      totalRevenue: payments.totalRevenue || 0,
+      commissionRate: PLATFORM_COMMISSION_RATE,
+      commissionAmount: payments.commissionAmount || 0,
       merchantShare,
+      paystackFees: payments.paystackFees || 0,
       withdrawnAmount,
+      pendingWithdrawalAmount,
       withdrawableBalance,
       currency: "NGN"
     });
@@ -146,36 +160,41 @@ export const withdrawFunds: RequestHandler = async (req, res, next) => {
     if (!amount || Number(amount) <= 0) {
       throw new AppError("VALIDATION_ERROR", "Withdrawal amount must be greater than zero", 400);
     }
+    if (Number(amount) < paymentConfig.minWithdrawalAmount) {
+      throw new AppError("VALIDATION_ERROR", `Minimum withdrawal amount is ${paymentConfig.minWithdrawalAmount}`, 400);
+    }
 
     const businessId = req.business!.id;
+    const businessObjectId = new Types.ObjectId(businessId);
     const business = await Business.findById(businessId);
     if (!business) throw new AppError("NOT_FOUND", "Business not found", 404);
 
-    const bankAccount = business.settings?.bankAccount;
+    const bankAccount = business.settings?.bankAccount || {
+      accountNumber: business.paystackSubaccount?.account_number,
+      bankCode: business.paystackSubaccount?.settlement_bank,
+      bankName: business.paystackSubaccount?.bank_name,
+      accountName: business.kyc?.legalOwnerName || business.name,
+    };
     if (!bankAccount || !bankAccount.accountNumber || !bankAccount.bankCode) {
       throw new AppError("VALIDATION_ERROR", "Please configure your settlement bank account in settings before withdrawing", 400);
     }
 
-    // Check balance
-    const successPayments = await Transaction.find({
-      businessId,
-      type: "ORDER_PAYMENT",
-      status: "SUCCESS"
-    }).lean();
+    const [paymentTotals, withdrawalTotals] = await Promise.all([
+      Transaction.aggregate([
+        { $match: { businessId: businessObjectId, type: "ORDER_PAYMENT", status: "SUCCESS" } },
+        { $group: { _id: null, merchantShare: { $sum: "$merchantShare" } } },
+      ]),
+      Transaction.aggregate([
+        { $match: { businessId: businessObjectId, type: "WITHDRAWAL", status: { $in: ["SUCCESS", "PENDING"] } } },
+        { $group: { _id: null, amount: { $sum: "$amount" } } },
+      ]),
+    ]);
 
-    const totalRevenue = successPayments.reduce((sum, tx) => sum + tx.amount, 0);
-    const merchantShare = totalRevenue * 0.80;
-
-    const withdrawals = await Transaction.find({
-      businessId,
-      type: "WITHDRAWAL",
-      status: { $in: ["SUCCESS", "PENDING"] }
-    }).lean();
-
-    const withdrawnAmount = withdrawals.reduce((sum, tx) => sum + tx.amount, 0);
+    const merchantShare = paymentTotals[0]?.merchantShare || 0;
+    const withdrawnAmount = withdrawalTotals[0]?.amount || 0;
     const withdrawableBalance = Math.max(0, merchantShare - withdrawnAmount);
 
-    if (amount > withdrawableBalance) {
+    if (Number(amount) > withdrawableBalance) {
       throw new AppError("VALIDATION_ERROR", `Insufficient withdrawable balance. You can withdraw up to ${withdrawableBalance}`, 400);
     }
 
@@ -185,49 +204,35 @@ export const withdrawFunds: RequestHandler = async (req, res, next) => {
       businessId,
       reference,
       type: "WITHDRAWAL",
-      amount,
+      amount: Number(amount),
       currency: business.currency || "NGN",
       status: "PENDING",
-      metadata: { bankAccount }
+      metadata: { bankAccount, commissionRate: PLATFORM_COMMISSION_RATE, merchantShareRate: MERCHANT_SHARE_RATE }
     });
 
-    try {
-      const recipient = await paystackProvider.createTransferRecipient(
-        bankAccount.accountName || business.name,
-        bankAccount.accountNumber,
-        bankAccount.bankCode
-      );
+    const recipient = await paystackProvider.createTransferRecipient(
+      bankAccount.accountName || business.name,
+      bankAccount.accountNumber,
+      bankAccount.bankCode
+    );
 
-      const transfer = await paystackProvider.initiateTransfer(
-        amount,
-        recipient.recipient_code,
-        reference
-      );
+    const transfer = await paystackProvider.initiateTransfer(
+      Number(amount),
+      recipient.recipient_code,
+      reference
+    );
 
+    transaction.recipientCode = recipient.recipient_code;
+    transaction.transferCode = transfer.transfer_code;
+    transaction.providerSnapshot = transfer;
+    transaction.metadata = { ...transaction.metadata, paystackRecipient: recipient, paystackTransfer: transfer };
+    if (transfer.status === "success") {
       transaction.status = "SUCCESS";
       transaction.paidAt = new Date();
-      transaction.metadata = { ...transaction.metadata, paystackTransfer: transfer };
-      await transaction.save();
-
-      ok(res, transaction, "Withdrawal processed instantly and successfully");
-    } catch (transferError: any) {
-      if (process.env.NODE_ENV !== "production") {
-        transaction.status = "SUCCESS";
-        transaction.paidAt = new Date();
-        transaction.metadata = {
-          ...transaction.metadata,
-          simulation: true,
-          note: "Simulated successful withdrawal in test mode due to Paystack balance limits."
-        };
-        await transaction.save();
-        return ok(res, transaction, "Withdrawal simulated successfully in test mode");
-      }
-
-      transaction.status = "FAILED";
-      transaction.metadata = { ...transaction.metadata, error: transferError.message };
-      await transaction.save();
-      throw transferError;
     }
+    await transaction.save();
+
+    ok(res, transaction, "Withdrawal submitted to Paystack; final status will be confirmed by webhook", 202);
   } catch (error) {
     next(error);
   }
