@@ -10,6 +10,13 @@ import { Product } from "../products/product.model.js";
 import { Transaction } from "../payments/transaction.model.js";
 import { paystackProvider } from "../payments/paystack.provider.js";
 
+function getDeliveryFee(settings: unknown) {
+  const delivery = typeof settings === "object" && settings !== null && "delivery" in settings ? (settings as any).delivery : undefined;
+  if (!delivery?.enabled) return 0;
+  const fee = Number(delivery.fee);
+  return Number.isFinite(fee) && fee > 0 ? fee : 0;
+}
+
 export async function checkoutStore(slug: string, input: any, idempotencyKey: string) {
   const business = await Business.findOne({ slug, status: "ACTIVE" }).lean();
   if (!business) throw new AppError("NOT_FOUND", "Store not found", 404);
@@ -28,10 +35,17 @@ export async function checkoutStore(slug: string, input: any, idempotencyKey: st
     });
     const subtotal = snapshots.reduce((sum: number, item: any) => sum + item.total, 0);
     const { discountAmount, discount } = await calculateDiscount(String(business._id), input.discountCode, subtotal, products.map((p) => String(p._id)), products.map((p) => String(p.categoryId)).filter(Boolean));
-    const total = subtotal - discountAmount + input.deliveryFee;
+    const deliveryFee = getDeliveryFee(business.settings);
+    const total = subtotal - discountAmount + deliveryFee;
+    const shippingAddress = typeof input.shippingAddress === "object" && input.shippingAddress ? input.shippingAddress : {};
+    const customerInput = {
+      ...input.customer,
+      city: shippingAddress.city,
+      state: shippingAddress.state
+    };
     const customer = await Customer.findOneAndUpdate(
       { businessId: business._id, $or: [{ email: input.customer.email || nanoid() }, { phone: input.customer.phone || nanoid() }] },
-      { $setOnInsert: { businessId: business._id }, $set: input.customer },
+      { $setOnInsert: { businessId: business._id }, $set: customerInput },
       { upsert: true, new: true, session }
     );
     order = await Order.create(
@@ -43,10 +57,10 @@ export async function checkoutStore(slug: string, input: any, idempotencyKey: st
           items: snapshots,
           subtotal,
           discount: discountAmount,
-          deliveryFee: input.deliveryFee,
+          deliveryFee,
           total,
           discountCode: input.discountCode,
-          customerSnapshot: input.customer,
+          customerSnapshot: customerInput,
           shippingAddress: input.shippingAddress,
           customerNotes: input.notes,
           idempotencyKey,

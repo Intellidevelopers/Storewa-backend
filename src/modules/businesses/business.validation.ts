@@ -1,5 +1,14 @@
 import { z } from "zod";
 
+const deliverySettingsSchema = z.object({
+  enabled: z.boolean().optional(),
+  fee: z.number().nonnegative().optional()
+});
+
+const businessSettingsSchema = z
+  .record(z.unknown())
+  .and(z.object({ delivery: deliverySettingsSchema.optional() }));
+
 export const createBusinessSchema = z.object({
   body: z.object({
     name: z.string().min(2),
@@ -21,7 +30,7 @@ export const onboardingSchema = z.object({
     whatsappNumber: z.string().optional(),
     slug: z.string().regex(/^[a-z0-9][a-z0-9-]{2,29}$/).optional(),
     logo: z.string().url().optional(),
-    settings: z.record(z.unknown()).optional()
+    settings: businessSettingsSchema.optional()
   })
 });
 
@@ -42,7 +51,6 @@ export const updateBusinessSchema = z.object({
     currency: z.string().optional(),
     timezone: z.string().optional(),
     slug: z.string().regex(/^[a-z0-9][a-z0-9-]{2,29}$/).optional(),
-    settings: z.record(z.unknown()).optional()
+    settings: businessSettingsSchema.optional()
   })
 });
-

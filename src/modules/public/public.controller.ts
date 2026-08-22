@@ -8,9 +8,25 @@ import { Storefront } from "../storefront/storefront.model.js";
 
 export const getPublicStore: RequestHandler = async (req, res, next) => {
   try {
-    const business = await Business.findOne({ slug: req.params.slug, status: "ACTIVE" }).select("name slug description logo currency country category whatsappNumber city state").lean();
+    const business = await Business.findOne({ slug: req.params.slug, status: "ACTIVE" }).select("name slug description logo currency country category whatsappNumber city state settings").lean();
     const storefront = business ? await Storefront.findOne({ businessId: business._id, status: "PUBLISHED" }).select("published status publishedAt").lean() : null;
-    ok(res, business && storefront ? { business, storefront: storefront.published } : null);
+    if (!business || !storefront) {
+      ok(res, null);
+      return;
+    }
+    const delivery = typeof business.settings === "object" && business.settings ? (business.settings as any).delivery : undefined;
+    ok(res, {
+      business: {
+        ...business,
+        settings: {
+          delivery: {
+            enabled: Boolean(delivery?.enabled),
+            fee: Number.isFinite(Number(delivery?.fee)) ? Number(delivery.fee) : 0
+          }
+        }
+      },
+      storefront: storefront.published
+    });
   } catch (error) {
     next(error);
   }

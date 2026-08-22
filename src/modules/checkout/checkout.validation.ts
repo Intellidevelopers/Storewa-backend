@@ -8,7 +8,7 @@ export const checkoutSchema = z.object({
     items: z.array(z.object({ productId: z.string(), variant: z.record(z.unknown()).optional(), quantity: z.number().int().positive() })).min(1),
     discountCode: z.string().optional(),
     shippingAddress: z.record(z.unknown()),
-    deliveryFee: z.number().nonnegative().default(0),
+    deliveryFee: z.number().nonnegative().optional(),
     notes: z.string().optional(),
     callbackUrl: z.string().url().optional()
   })
