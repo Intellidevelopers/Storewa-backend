@@ -1,0 +1,40 @@
+import type { RequestHandler } from "express";
+import { pagination } from "../../shared/pagination/pagination.js";
+import { ok } from "../../shared/utils/http.js";
+import { Product } from "./product.model.js";
+import { createProduct, updateProduct } from "./product.service.js";
+
+export const listProducts: RequestHandler = async (req, res, next) => {
+  try {
+    const { page, limit, skip } = pagination(req);
+    const query = { businessId: req.business!.id, ...(req.query.search ? { name: new RegExp(String(req.query.search), "i") } : {}) };
+    const [items, total] = await Promise.all([Product.find(query).skip(skip).limit(limit).sort({ createdAt: -1 }).lean(), Product.countDocuments(query)]);
+    ok(res, { items, page, limit, total });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const createProductHandler: RequestHandler = async (req, res, next) => {
+  try {
+    ok(res, await createProduct(req.business!.id, req.body), "Product created", 201);
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const updateProductHandler: RequestHandler = async (req, res, next) => {
+  try {
+    ok(res, await updateProduct(req.business!.id, req.params.id, req.body), "Product updated");
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const archiveProduct: RequestHandler = async (req, res, next) => {
+  try {
+    ok(res, await updateProduct(req.business!.id, req.params.id, { status: "ARCHIVED", isVisible: false }), "Product archived");
+  } catch (error) {
+    next(error);
+  }
+};
