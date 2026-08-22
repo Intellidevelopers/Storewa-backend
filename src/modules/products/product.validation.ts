@@ -15,7 +15,9 @@ export const productCreateSchema = z.object({
     variants: z.array(z.record(z.unknown())).default([]),
     options: z.array(z.record(z.unknown())).default([]),
     isVisible: z.boolean().default(true),
-    isFeatured: z.boolean().default(false)
+    isFeatured: z.boolean().default(false),
+    whatsappOrderingEnabled: z.boolean().default(true),
+    status: z.enum(["ACTIVE", "ARCHIVED", "DRAFT"]).optional()
   })
 });
 

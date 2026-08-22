@@ -17,6 +17,8 @@ import { customerRoutes } from "./modules/customers/customer.routes.js";
 import { discountRoutes } from "./modules/discounts/discount.routes.js";
 import { healthRoutes } from "./modules/health/health.routes.js";
 import { inventoryRoutes } from "./modules/inventory/inventory.routes.js";
+import { locationRoutes } from "./modules/locations/locations.routes.js";
+import { archiveRoutes } from "./modules/archive/archive.routes.js";
 import { notificationRoutes } from "./modules/notifications/notification.routes.js";
 import { orderRoutes } from "./modules/orders/order.routes.js";
 import { paymentRoutes, webhookRoutes } from "./modules/payments/payment.routes.js";
@@ -42,6 +44,8 @@ export function createApp() {
   app.use(apiRateLimit);
   app.use("/health", healthRoutes);
   app.use("/api/v1/auth", authRoutes);
+  app.use("/api/v1/locations", locationRoutes);
+  app.use("/api/v1/archive", archiveRoutes);
   
   // Protected Routes - require verified email
   app.use("/api/v1/users", requireAuth, requireVerifiedEmail, userRoutes);

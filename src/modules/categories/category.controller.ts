@@ -52,7 +52,9 @@ export const archiveCategory: RequestHandler = async (req, res, next) => {
   try {
     const activeProducts = await Product.exists({ businessId: req.business!.id, categoryId: req.params.id, status: "ACTIVE" });
     if (activeProducts) throw new AppError("CONFLICT", "Reassign or archive active products before deleting this category", 409);
-    ok(res, await Category.findOneAndUpdate({ _id: req.params.id, businessId: req.business!.id }, { status: "ARCHIVED" }, { new: true }), "Category archived");
+    const category = await Category.findOneAndDelete({ _id: req.params.id, businessId: req.business!.id });
+    if (!category) throw new AppError("NOT_FOUND", "Category not found", 404);
+    ok(res, category, "Category deleted");
   } catch (error) {
     next(error);
   }

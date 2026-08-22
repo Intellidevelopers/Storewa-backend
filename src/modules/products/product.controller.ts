@@ -7,7 +7,7 @@ import { createProduct, updateProduct } from "./product.service.js";
 export const listProducts: RequestHandler = async (req, res, next) => {
   try {
     const { page, limit, skip } = pagination(req);
-    const query = { businessId: req.business!.id, ...(req.query.search ? { name: new RegExp(String(req.query.search), "i") } : {}) };
+    const query = { businessId: req.business!.id, status: { $ne: "ARCHIVED" }, ...(req.query.search ? { name: new RegExp(String(req.query.search), "i") } : {}) };
     const [items, total] = await Promise.all([Product.find(query).skip(skip).limit(limit).sort({ createdAt: -1 }).lean(), Product.countDocuments(query)]);
     ok(res, { items, page, limit, total });
   } catch (error) {
