@@ -7,7 +7,7 @@ import {
   googleSignIn,
   logoutUser,
   sendEmailVerification,
-  verifyEmailCode,
+  verifyEmailCode, 
   forgotPassword,
   resetPassword,
   getCurrentUser,

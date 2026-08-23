@@ -59,11 +59,26 @@ export async function registerUser(
   const refreshToken = await createRefresh(String(user._id), meta);
   const authPayload = buildAuthPayload(user, accessToken, refreshToken);
 
-  // Trigger email verification without blocking account creation on slow SMTP.
-  void sendEmailVerification(String(user._id)).catch((err) => {
-    console.error("Failed to send auto-verification email on register:", err);
-  });
+  let verification: { message: string; devCode?: string } | undefined;
+  try {
+    // Generate + save code (fast, awaited so the code is persisted)
+    const { code, email } = await generateAndSaveVerificationCode(String(user._id));
+    // Dispatch email in background — never block signup on slow SMTP
+    void dispatchVerificationEmail(email, code).catch((err) => {
+      console.error("Failed to send auto-verification email on register:", err);
+    });
+    if (env.NODE_ENV !== "production") {
+      verification = { message: "Verification code sent", devCode: code };
+    } else {
+      verification = { message: "Verification code sent to your email" };
+    }
+  } catch (err) {
+    console.error("Failed to set up email verification on register:", err);
+  }
 
+  if (env.NODE_ENV !== "production") {
+    return { ...authPayload, verification };
+  }
   return authPayload;
 }
 
@@ -199,11 +214,10 @@ export async function googleSignIn(idToken: string, meta: { ip?: string; userAge
 // ---------------------------------------------------------------------------
 
 /**
- * Sends a 6-digit email verification code to the authenticated user.
- * The code expires in 15 minutes. In development, the code is returned in the
- * response so you can test without a real SMTP server.
+ * Generates a 6-digit verification code, hashes it, and persists it on the user.
+ * Returns the plaintext code (for response in dev) and the user's email.
  */
-export async function sendEmailVerification(userId: string) {
+async function generateAndSaveVerificationCode(userId: string) {
   const user = await User.findById(userId);
   if (!user) throw new AppError("NOT_FOUND", "User not found", 404);
   if (user.emailVerified) throw new AppError("CONFLICT", "Email is already verified", 409);
@@ -216,8 +230,15 @@ export async function sendEmailVerification(userId: string) {
   user.emailVerificationExpiresAt = codeExpiresAt;
   await user.save();
 
+  return { code, email: user.email };
+}
+
+/**
+ * Sends the verification email with the given code.
+ */
+async function dispatchVerificationEmail(to: string, code: string) {
   await sendEmail({
-    to: user.email,
+    to,
     subject: "Verify your email - Storewa",
     text: `Your email verification code is: ${code}. This code expires in 15 minutes.`,
     html: `
@@ -233,7 +254,16 @@ export async function sendEmailVerification(userId: string) {
       </div>
     `
   });
+}
 
+/**
+ * Sends a 6-digit email verification code to the authenticated user.
+ * The code expires in 15 minutes. In development, the code is returned in the
+ * response so you can test without a real SMTP server.
+ */
+export async function sendEmailVerification(userId: string) {
+  const { code, email } = await generateAndSaveVerificationCode(userId);
+  await dispatchVerificationEmail(email, code);
   if (env.NODE_ENV !== "production") return { message: "Verification code sent", devCode: code };
   return { message: "Verification code sent to your email" };
 }
