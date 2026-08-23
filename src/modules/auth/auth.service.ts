@@ -59,18 +59,12 @@ export async function registerUser(
   const refreshToken = await createRefresh(String(user._id), meta);
   const authPayload = buildAuthPayload(user, accessToken, refreshToken);
 
-  // Automatically trigger email verification OTP on registration
-  let verificationInfo: any = null;
-  try {
-    verificationInfo = await sendEmailVerification(String(user._id));
-  } catch (err) {
+  // Trigger email verification without blocking account creation on slow SMTP.
+  void sendEmailVerification(String(user._id)).catch((err) => {
     console.error("Failed to send auto-verification email on register:", err);
-  }
+  });
 
-  return {
-    ...authPayload,
-    ...(verificationInfo?.devCode ? { devCode: verificationInfo.devCode } : {})
-  };
+  return authPayload;
 }
 
 /**
@@ -345,4 +339,3 @@ export async function resetPassword(token: string, password: string) {
   }
   throw new AppError("VALIDATION_ERROR", "Invalid or expired reset token", 400);
 }
-
