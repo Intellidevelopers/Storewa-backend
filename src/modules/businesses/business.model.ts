@@ -69,12 +69,14 @@ const businessSchema = new Schema(
           legalOwnerName: String,
           /** BVN of the beneficial owner (11 digits, Nigeria). */
           bvn: String,
-          /** ISO date of birth YYYY-MM-DD of the beneficial owner. */
-          dateOfBirth: String,
-          /** Optional URL of uploaded ID document. */
-          idDocumentUrl: String,
-          /** Optional URL of proof-of-address utility bill / bank statement. */
-          addressDocumentUrl: String,
+          /** Name accepted during BVN validation. */
+          bvnResolvedName: String,
+          /** Paystack customer used for identity validation. */
+          paystackCustomerCode: String,
+          /** Timestamp when BVN validation completed. */
+          bvnVerifiedAt: Date,
+          /** Most recent Paystack BVN validation snapshot. */
+          bvnSnapshot: Schema.Types.Mixed,
           /** Paystack / compliance rejection notes visible to merchant. */
           rejectionNotes: String,
           /** Timestamp when KYC became VERIFIED. */

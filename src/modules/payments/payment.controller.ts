@@ -75,29 +75,11 @@ export const resolveBank: RequestHandler = async (req, res, next) => {
 
 export const setupSettlementAccount: RequestHandler = async (req, res, next) => {
   try {
-    const { accountNumber, bankCode, bankName } = req.body;
-    if (!accountNumber || !bankCode || !bankName) {
-      throw new AppError("VALIDATION_ERROR", "Account number, bank code, and bank name are required", 400);
-    }
-
-    const resolved = await paystackProvider.resolveAccountNumber(accountNumber, bankCode);
-
-    const business = await Business.findById(req.business!.id);
-    if (!business) throw new AppError("NOT_FOUND", "Business not found", 404);
-
-    const currentSettings = business.settings || {};
-    currentSettings.bankAccount = {
-      accountNumber,
-      bankCode,
-      bankName,
-      accountName: resolved.account_name,
-    };
-
-    business.settings = currentSettings;
-    business.markModified("settings");
-    await business.save();
-
-    ok(res, currentSettings.bankAccount, "Settlement bank account configured successfully");
+    throw new AppError(
+      "VALIDATION_ERROR",
+      "Settlement account is managed through merchant KYC. Submit /business/me/kyc instead.",
+      400
+    );
   } catch (error) {
     next(error);
   }

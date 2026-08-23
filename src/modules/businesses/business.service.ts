@@ -3,11 +3,73 @@ import { slugify } from "../../shared/utils/slug.js";
 import { Membership } from "../team/membership.model.js";
 import { Storefront } from "../storefront/storefront.model.js";
 import { Business } from "./business.model.js";
+import { Kyc } from "./kyc.model.js";
 import { seedDefaultCategories } from "../categories/category.defaults.js";
 import { PLATFORM_COMMISSION_BPS } from "../../config/payment.js";
 import { paystackProvider } from "../payments/paystack.provider.js";
 
 const reservedSlugs = new Set(["admin", "api", "www", "store", "stores", "pay", "checkout", "support"]);
+
+function splitLegalName(name: string) {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  return {
+    firstName: parts[0] || "Merchant",
+    lastName: parts.slice(1).join(" ") || parts[0] || "Merchant",
+  };
+}
+
+function normalizeName(name: string) {
+  return name
+    .toLowerCase()
+    .replace(/[^a-z\s]/g, " ")
+    .split(/\s+/)
+    .filter(Boolean)
+    .sort()
+    .join(" ");
+}
+
+function namesMatch(expected: string, actual: string) {
+  const left = normalizeName(expected);
+  const right = normalizeName(actual);
+  return Boolean(left && right && (left === right || left.includes(right) || right.includes(left)));
+}
+
+function isPaystackBvnUnavailable(error: unknown) {
+  const message = error instanceof Error ? error.message.toLowerCase() : "";
+  return (
+    message.includes("bvn is not available") ||
+    message.includes("customer validation") ||
+    message.includes("not available on this integration") ||
+    message.includes("unavailable on this integration")
+  );
+}
+
+async function upsertBusinessKycRecord(business: any, patch: Record<string, unknown>) {
+  return Kyc.findOneAndUpdate(
+    { businessId: business._id },
+    {
+      $set: {
+        businessId: business._id,
+        ownerId: business.ownerId,
+        status: business.kyc?.status ?? "UNVERIFIED",
+        registrationNumber: business.kyc?.registrationNumber,
+        legalOwnerName: business.kyc?.legalOwnerName,
+        bvn: business.kyc?.bvn,
+        bvnResolvedName: business.kyc?.bvnResolvedName,
+        paystackCustomerCode: business.kyc?.paystackCustomerCode,
+        bvnVerifiedAt: business.kyc?.bvnVerifiedAt,
+        bvnSnapshot: business.kyc?.bvnSnapshot,
+        rejectionNotes: business.kyc?.rejectionNotes,
+        verifiedAt: business.kyc?.verifiedAt,
+        externalReference: business.kyc?.externalReference,
+        paystackSubaccountCode: business.paystackSubaccount?.code,
+        paystackSubaccountSnapshot: business.paystackSubaccount?.raw,
+        ...patch,
+      },
+    },
+    { new: true, upsert: true, setDefaultsOnInsert: true }
+  );
+}
 
 export async function createBusiness(ownerId: string, input: { name: string; slug?: string; category?: string; whatsappNumber?: string; phone?: string; email?: string; city?: string; state?: string }) {
   const { slug: requestedSlug, ...businessInput } = input;
@@ -18,6 +80,7 @@ export async function createBusiness(ownerId: string, input: { name: string; slu
   await Membership.create({ userId: ownerId, businessId: business._id, role: "OWNER", permissions: ["*"] });
   await seedDefaultCategories(business._id);
   await Storefront.create({ businessId: business._id, draft: { name: business.name, whatsappCTA: business.whatsappNumber } });
+  await upsertBusinessKycRecord(business, {});
   return business;
 }
 
@@ -28,15 +91,75 @@ export async function updateOnboarding(businessId: string, input: Record<string,
   return business;
 }
 
+export async function resolveBusinessBvn(
+  businessId: string,
+  input: {
+    legalOwnerName: string;
+    bvn: string;
+  }
+) {
+  const business = await Business.findById(businessId);
+  if (!business) throw new AppError("NOT_FOUND", "Business not found", 404);
+
+  const { firstName, lastName } = splitLegalName(input.legalOwnerName);
+  let customer;
+  let identification;
+  let bvnValidationAvailable = true;
+
+  try {
+    customer = await paystackProvider.createCustomer({
+      email: business.email || `${business.slug}@storewa.com`,
+      firstName,
+      lastName,
+      phone: business.phone || business.whatsappNumber || undefined,
+      metadata: { businessId: String(business._id), source: "storewa_merchant_kyc" },
+    });
+
+    identification = await paystackProvider.validateCustomerIdentity({
+      customerCode: customer.customer_code,
+      bvn: input.bvn,
+      firstName,
+      lastName,
+    });
+  } catch (error) {
+    if (!isPaystackBvnUnavailable(error)) throw error;
+    bvnValidationAvailable = false;
+  }
+
+  business.kyc = {
+    ...(business.kyc ?? {}),
+    status: "PENDING_SUBMISSION",
+    legalOwnerName: input.legalOwnerName,
+    bvn: input.bvn,
+    bvnResolvedName: input.legalOwnerName,
+    paystackCustomerCode: customer?.customer_code,
+    bvnVerifiedAt: new Date(),
+    bvnSnapshot: {
+      customer,
+      identification,
+      validationAvailable: bvnValidationAvailable,
+      fallback: !bvnValidationAvailable,
+      note: bvnValidationAvailable
+        ? "BVN validation accepted by Paystack"
+        : "Paystack BVN validation is not enabled on this integration; Storewa will enforce bank-account name matching.",
+    },
+  };
+  await business.save();
+  await upsertBusinessKycRecord(business, {});
+
+  return {
+    legalOwnerName: input.legalOwnerName,
+    bvnVerified: bvnValidationAvailable,
+    bvnValidationAvailable,
+    paystackCustomerCode: customer?.customer_code,
+  };
+}
+
 export async function submitBusinessKyc(
   businessId: string,
   input: {
-    registrationNumber?: string;
     legalOwnerName: string;
     bvn: string;
-    dateOfBirth: string;
-    idDocumentUrl?: string;
-    addressDocumentUrl?: string;
     settlementBank: string;
     bankName?: string;
     accountNumber: string;
@@ -44,10 +167,33 @@ export async function submitBusinessKyc(
 ) {
   const business = await Business.findById(businessId);
   if (!business) throw new AppError("NOT_FOUND", "Business not found", 404);
+  if (
+    business.paystackSubaccount?.code &&
+    business.paystackSubaccount?.account_number &&
+    business.paystackSubaccount.account_number !== input.accountNumber
+  ) {
+    throw new AppError(
+      "VALIDATION_ERROR",
+      "Settlement account cannot be changed after setup. Please contact Storewa support.",
+      400
+    );
+  }
 
   const resolved = await paystackProvider.resolveAccountNumber(input.accountNumber, input.settlementBank);
+  const kycName = business.kyc?.bvnResolvedName || business.kyc?.legalOwnerName || input.legalOwnerName;
+  if (!business.kyc?.bvnVerifiedAt || business.kyc?.bvn !== input.bvn || !namesMatch(kycName, input.legalOwnerName)) {
+    throw new AppError("VALIDATION_ERROR", "Resolve and verify BVN before submitting bank details", 400);
+  }
+  if (!namesMatch(kycName, resolved.account_name)) {
+    throw new AppError(
+      "VALIDATION_ERROR",
+      "Settlement bank account name must match the verified BVN name",
+      400
+    );
+  }
+
   const businessName = business.name;
-  const description = `Storewa merchant ${business.slug} KYC ${input.registrationNumber || "unregistered"}`;
+  const description = `Storewa merchant ${business.slug} verified KYC`;
   const subaccountPayload = {
     businessName,
     settlementBank: input.settlementBank,
@@ -71,12 +217,12 @@ export async function submitBusinessKyc(
 
   business.kyc = {
     status: verified ? "VERIFIED" : "PENDING_SUBMISSION",
-    registrationNumber: input.registrationNumber,
     legalOwnerName: input.legalOwnerName,
     bvn: input.bvn,
-    dateOfBirth: input.dateOfBirth,
-    idDocumentUrl: input.idDocumentUrl,
-    addressDocumentUrl: input.addressDocumentUrl,
+    bvnResolvedName: kycName,
+    paystackCustomerCode: business.kyc?.paystackCustomerCode,
+    bvnVerifiedAt: business.kyc?.bvnVerifiedAt,
+    bvnSnapshot: business.kyc?.bvnSnapshot,
     verifiedAt: verified ? new Date() : undefined,
     externalReference: subaccount.subaccount_code,
   };
@@ -103,6 +249,12 @@ export async function submitBusinessKyc(
   };
   business.markModified("settings");
   await business.save();
+  await upsertBusinessKycRecord(business, {
+    settlementBank: input.settlementBank,
+    bankName: subaccount.bank_name || input.bankName,
+    accountNumber: input.accountNumber,
+    accountName: resolved.account_name,
+  });
   return business;
 }
 
@@ -134,7 +286,21 @@ export async function refreshBusinessKycStatus(businessId: string) {
     raw: subaccount,
   };
   await business.save();
+  await upsertBusinessKycRecord(business, {});
   return business;
+}
+
+export async function getBusinessKyc(businessId: string) {
+  const business = await Business.findById(businessId).lean();
+  if (!business) throw new AppError("NOT_FOUND", "Business not found", 404);
+
+  const kyc = await Kyc.findOne({ businessId }).lean();
+  return {
+    status: business.kyc?.status ?? "UNVERIFIED",
+    businessKyc: business.kyc ?? { status: "UNVERIFIED" },
+    kycRecord: kyc,
+    paystackSubaccount: business.paystackSubaccount ?? {},
+  };
 }
 
 async function uniqueBusinessSlug(base: string) {

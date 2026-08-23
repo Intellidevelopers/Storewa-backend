@@ -27,6 +27,24 @@ export interface PaystackSplitInfo {
   split_code?: string;
 }
 
+export interface PaystackCustomer {
+  customer_code: string;
+  email?: string;
+  first_name?: string;
+  last_name?: string;
+}
+
+export interface PaystackCustomerIdentification {
+  status?: string;
+  customer_code?: string;
+  identification?: {
+    type?: string;
+    value?: string;
+    country?: string;
+  };
+  [key: string]: unknown;
+}
+
 /**
  * Low-level Paystack API provider.
  *
@@ -178,6 +196,48 @@ export class PaystackProvider {
     return this.requestJson<{ account_number: string; account_name: string }>(
       `/bank/resolve?account_number=${encodeURIComponent(accountNumber)}&bank_code=${encodeURIComponent(bankCode)}`
     );
+  }
+
+  createCustomer(input: {
+    email: string;
+    firstName: string;
+    lastName: string;
+    phone?: string;
+    metadata?: Record<string, unknown>;
+  }): Promise<PaystackCustomer> {
+    return this.requestJson<any>("/customer", {
+      method: "POST",
+      body: {
+        email: input.email,
+        first_name: input.firstName,
+        last_name: input.lastName,
+        phone: input.phone,
+        metadata: input.metadata,
+      },
+    });
+  }
+
+  validateCustomerIdentity(input: {
+    customerCode: string;
+    bvn: string;
+    firstName: string;
+    lastName: string;
+    bankCode?: string;
+    accountNumber?: string;
+  }): Promise<PaystackCustomerIdentification> {
+    return this.requestJson<any>(`/customer/${encodeURIComponent(input.customerCode)}/identification`, {
+      method: "POST",
+      body: {
+        type: "bvn",
+        country: "NG",
+        value: input.bvn,
+        bvn: input.bvn,
+        first_name: input.firstName,
+        last_name: input.lastName,
+        bank_code: input.bankCode,
+        account_number: input.accountNumber,
+      },
+    });
   }
 
   // ---- subaccounts (KYC) --------------------------------------------------

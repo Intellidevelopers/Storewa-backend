@@ -1,6 +1,6 @@
 {
   "info": {
-    "_postman_id": "8037b917-5122-4b70-9e36-db2e11153496",
+    "_postman_id": "970243ba-5b7f-4e61-85a3-4e6c57e15e38",
     "name": "Storewa Backend API",
     "description": "Feature-based Storewa backend collection. Folders map to backend modules under src/modules. Run Auth, verify email, create a business, complete onboarding, then use tenant-scoped dashboard modules. Public Store and Checkout are customer-facing; Payments includes Paystack settlement, balance, withdrawal, verification, and transaction history.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
@@ -731,6 +731,174 @@
                 "v1",
                 "business",
                 "me"
+              ]
+            },
+            "description": ""
+          },
+          "response": []
+        },
+        {
+          "name": "Get Business KYC",
+          "event": [],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/business/me/kyc",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "business",
+                "me",
+                "kyc"
+              ]
+            },
+            "description": ""
+          },
+          "response": []
+        },
+        {
+          "name": "Resolve Business BVN",
+          "event": [],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"legalOwnerName\": \"David Eze\",\n  \"bvn\": \"{{merchant_bvn}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/business/me/kyc/resolve-bvn",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "business",
+                "me",
+                "kyc",
+                "resolve-bvn"
+              ]
+            },
+            "description": ""
+          },
+          "response": []
+        },
+        {
+          "name": "Submit Business KYC",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const json = pm.response.json();",
+                  "pm.test('request succeeded', () => pm.response.code < 400);",
+                  "const business = json?.data;",
+                  "if (business?._id) pm.collectionVariables.set('business_id', business._id);",
+                  "if (business?.slug) pm.collectionVariables.set('store_slug', business.slug);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"legalOwnerName\": \"David Eze\",\n  \"bvn\": \"{{merchant_bvn}}\",\n  \"settlementBank\": \"{{settlement_bank_code}}\",\n  \"bankName\": \"{{settlement_bank_name}}\",\n  \"accountNumber\": \"{{settlement_account_number}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/business/me/kyc",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "business",
+                "me",
+                "kyc"
+              ]
+            },
+            "description": ""
+          },
+          "response": []
+        },
+        {
+          "name": "Refresh Business KYC Status",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const json = pm.response.json();",
+                  "pm.test('request succeeded', () => pm.response.code < 400);",
+                  "const business = json?.data;",
+                  "if (business?._id) pm.collectionVariables.set('business_id', business._id);",
+                  "if (business?.slug) pm.collectionVariables.set('store_slug', business.slug);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/business/me/kyc/refresh",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "business",
+                "me",
+                "kyc",
+                "refresh"
               ]
             },
             "description": ""
@@ -2509,6 +2677,11 @@
     {
       "key": "email_otp",
       "value": "123456",
+      "type": "string"
+    },
+    {
+      "key": "merchant_bvn",
+      "value": "22222222222",
       "type": "string"
     },
     {

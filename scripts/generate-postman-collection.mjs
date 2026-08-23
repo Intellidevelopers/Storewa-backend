@@ -200,6 +200,23 @@ const collection = {
         },
         tests: captureBusiness,
       }),
+      req("Get Business KYC", "GET", "/api/v1/business/me/kyc", { headers: auth }),
+      req("Resolve Business BVN", "POST", "/api/v1/business/me/kyc/resolve-bvn", {
+        headers: [...json, ...auth],
+        body: { legalOwnerName: "David Eze", bvn: "{{merchant_bvn}}" },
+      }),
+      req("Submit Business KYC", "POST", "/api/v1/business/me/kyc", {
+        headers: [...json, ...auth],
+        body: {
+          legalOwnerName: "David Eze",
+          bvn: "{{merchant_bvn}}",
+          settlementBank: "{{settlement_bank_code}}",
+          bankName: "{{settlement_bank_name}}",
+          accountNumber: "{{settlement_account_number}}",
+        },
+        tests: captureBusiness,
+      }),
+      req("Refresh Business KYC Status", "POST", "/api/v1/business/me/kyc/refresh", { headers: auth, tests: captureBusiness }),
       req("Complete Onboarding", "PATCH", "/api/v1/business/onboarding", {
         headers: [...json, ...auth],
         body: { onboardingStep: 8, onboardingCompleted: true, category: "Fashion & Apparel", whatsappNumber: "+2348030000001", slug: "{{store_slug}}", logo: "https://res.cloudinary.com/demo/image/upload/sample.jpg", settings: { accent: "#138a5e" } },
@@ -339,6 +356,7 @@ const collection = {
     { key: "merchant_password", value: "password123", type: "string" },
     { key: "new_password", value: "password1234", type: "string" },
     { key: "email_otp", value: "123456", type: "string" },
+    { key: "merchant_bvn", value: "22222222222", type: "string" },
     { key: "google_id_token", value: "paste-google-id-token", type: "string" },
     { key: "password_reset_token", value: "paste-reset-token", type: "string" },
     { key: "business_id", value: "", type: "string" },

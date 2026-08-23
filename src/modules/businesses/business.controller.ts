@@ -1,7 +1,7 @@
 import type { RequestHandler } from "express";
 import { ok } from "../../shared/utils/http.js";
 import { Business } from "./business.model.js";
-import { createBusiness, refreshBusinessKycStatus, submitBusinessKyc, updateOnboarding } from "./business.service.js";
+import { createBusiness, getBusinessKyc, refreshBusinessKycStatus, resolveBusinessBvn, submitBusinessKyc, updateOnboarding } from "./business.service.js";
 
 export const createBusinessHandler: RequestHandler = async (req, res, next) => {
   try {
@@ -38,6 +38,22 @@ export const updateBusinessHandler: RequestHandler = async (req, res, next) => {
 export const submitBusinessKycHandler: RequestHandler = async (req, res, next) => {
   try {
     ok(res, await submitBusinessKyc(req.business!.id, req.body), "KYC verified and Paystack subaccount configured");
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const resolveBusinessBvnHandler: RequestHandler = async (req, res, next) => {
+  try {
+    ok(res, await resolveBusinessBvn(req.business!.id, req.body), "BVN resolved");
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const getBusinessKycHandler: RequestHandler = async (req, res, next) => {
+  try {
+    ok(res, await getBusinessKyc(req.business!.id), "KYC retrieved");
   } catch (error) {
     next(error);
   }
