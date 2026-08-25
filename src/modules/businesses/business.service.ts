@@ -4,7 +4,7 @@ import { Membership } from "../team/membership.model.js";
 import { Storefront } from "../storefront/storefront.model.js";
 import { Business } from "./business.model.js";
 import { Kyc } from "./kyc.model.js";
-import { seedDefaultCategories } from "../categories/category.defaults.js";
+import { seedDefaultBusinessCategories, seedDefaultCategories } from "../categories/category.defaults.js";
 import { PLATFORM_COMMISSION_BPS } from "../../config/payment.js";
 import { paystackProvider } from "../payments/paystack.provider.js";
 
@@ -44,48 +44,60 @@ function isPaystackBvnUnavailable(error: unknown) {
   );
 }
 
+function stripUndefined<T extends Record<string, unknown>>(obj: T): Partial<T> {
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(obj)) if (v !== undefined) out[k] = v;
+  return out as Partial<T>;
+}
+
 async function upsertBusinessKycRecord(business: any, patch: Record<string, unknown>) {
+  const $set = stripUndefined({
+    businessId: business._id,
+    ownerId: business.ownerId,
+    status: business.kyc?.status ?? "UNVERIFIED",
+    registrationNumber: business.kyc?.registrationNumber,
+    legalOwnerName: business.kyc?.legalOwnerName,
+    bvn: business.kyc?.bvn,
+    bvnResolvedName: business.kyc?.bvnResolvedName,
+    paystackCustomerCode: business.kyc?.paystackCustomerCode,
+    bvnVerifiedAt: business.kyc?.bvnVerifiedAt,
+    bvnSnapshot: business.kyc?.bvnSnapshot,
+    rejectionNotes: business.kyc?.rejectionNotes,
+    verifiedAt: business.kyc?.verifiedAt,
+    externalReference: business.kyc?.externalReference,
+    paystackSubaccountCode: business.paystackSubaccount?.code,
+    paystackSubaccountSnapshot: business.paystackSubaccount?.raw,
+    ...stripUndefined(patch),
+  });
   return Kyc.findOneAndUpdate(
     { businessId: business._id },
-    {
-      $set: {
-        businessId: business._id,
-        ownerId: business.ownerId,
-        status: business.kyc?.status ?? "UNVERIFIED",
-        registrationNumber: business.kyc?.registrationNumber,
-        legalOwnerName: business.kyc?.legalOwnerName,
-        bvn: business.kyc?.bvn,
-        bvnResolvedName: business.kyc?.bvnResolvedName,
-        paystackCustomerCode: business.kyc?.paystackCustomerCode,
-        bvnVerifiedAt: business.kyc?.bvnVerifiedAt,
-        bvnSnapshot: business.kyc?.bvnSnapshot,
-        rejectionNotes: business.kyc?.rejectionNotes,
-        verifiedAt: business.kyc?.verifiedAt,
-        externalReference: business.kyc?.externalReference,
-        paystackSubaccountCode: business.paystackSubaccount?.code,
-        paystackSubaccountSnapshot: business.paystackSubaccount?.raw,
-        ...patch,
-      },
-    },
+    { $set },
     { new: true, upsert: true, setDefaultsOnInsert: true }
   );
 }
 
-export async function createBusiness(ownerId: string, input: { name: string; slug?: string; category?: string; whatsappNumber?: string; phone?: string; email?: string; city?: string; state?: string }) {
+export async function createBusiness(ownerId: string, input: { name: string; slug?: string; category?: string; whatsappNumber?: string; phone?: string; email?: string; city?: string; state?: string; address?: string; country?: string; currency?: string; timezone?: string; logo?: string }) {
   const { slug: requestedSlug, ...businessInput } = input;
   const baseSlug = slugify(requestedSlug || input.name);
+  if (!baseSlug) throw new AppError("VALIDATION_ERROR", "Business name produced an empty slug", 400);
   await assertSlugAvailable(baseSlug, "");
   const slug = await uniqueBusinessSlug(baseSlug);
   const business = await Business.create({ ownerId, slug, ...businessInput });
   await Membership.create({ userId: ownerId, businessId: business._id, role: "OWNER", permissions: ["*"] });
   await seedDefaultCategories(business._id);
+  await seedDefaultBusinessCategories(business._id);
   await Storefront.create({ businessId: business._id, draft: { name: business.name, whatsappCTA: business.whatsappNumber } });
   await upsertBusinessKycRecord(business, {});
   return business;
 }
 
 export async function updateOnboarding(businessId: string, input: Record<string, unknown>) {
-  if (typeof input.slug === "string") await assertSlugAvailable(input.slug, businessId);
+  if (typeof input.slug === "string") {
+    const normalized = slugify(input.slug);
+    if (!normalized) throw new AppError("VALIDATION_ERROR", "Slug produced an empty value", 400);
+    await assertSlugAvailable(normalized, businessId);
+    input = { ...input, slug: normalized };
+  }
   const business = await Business.findByIdAndUpdate(businessId, input, { new: true });
   if (!business) throw new AppError("NOT_FOUND", "Business not found", 404);
   return business;
@@ -311,7 +323,8 @@ async function uniqueBusinessSlug(base: string) {
 }
 
 async function assertSlugAvailable(slug: string, businessId: string) {
+  if (!slug) throw new AppError("VALIDATION_ERROR", "Slug cannot be empty", 400);
   if (reservedSlugs.has(slug)) throw new AppError("CONFLICT", "Store username is reserved", 409);
-  const exists = await Business.exists({ slug, _id: { $ne: businessId } });
+  const exists = await Business.exists({ slug, ...(businessId ? { _id: { $ne: businessId } } : {}) });
   if (exists) throw new AppError("CONFLICT", "Store username is already taken", 409);
 }

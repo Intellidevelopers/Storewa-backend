@@ -14,7 +14,7 @@ const discountSchema = new Schema(
     usageCount: { type: Number, default: 0 },
     perCustomerLimit: Number,
     applicableProducts: [{ type: Types.ObjectId, ref: "Product" }],
-    applicableCategories: [{ type: Types.ObjectId, ref: "Category" }],
+    applicableCategories: [{ type: Types.ObjectId, ref: "ProductCategory" }],
     status: { type: String, enum: ["ACTIVE", "INACTIVE"], default: "ACTIVE" }
   },
   { timestamps: true }

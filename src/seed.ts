@@ -1,7 +1,7 @@
 import argon2 from "argon2";
 import { connectDatabase, disconnectDatabase } from "./config/database.js";
 import { Business } from "./modules/businesses/business.model.js";
-import { Category } from "./modules/categories/category.model.js";
+import { ProductCategory } from "./modules/categories/category.model.js";
 import { Customer } from "./modules/customers/customer.model.js";
 import { Discount } from "./modules/discounts/discount.model.js";
 import { Order } from "./modules/orders/order.model.js";
@@ -9,7 +9,7 @@ import { Product } from "./modules/products/product.model.js";
 import { Storefront } from "./modules/storefront/storefront.model.js";
 import { Membership } from "./modules/team/membership.model.js";
 import { User } from "./modules/users/user.model.js";
-import { seedDefaultCategories } from "./modules/categories/category.defaults.js";
+import { seedDefaultBusinessCategories, seedDefaultCategories } from "./modules/categories/category.defaults.js";
 
 await connectDatabase();
 await Promise.all([User.deleteMany({ email: /storewa\.dev$/ }), Business.deleteMany({ slug: "fashionhub-lagos" })]);
@@ -17,7 +17,8 @@ const owner = await User.create({ firstName: "Amina", lastName: "Okafor", email:
 const business = await Business.create({ ownerId: owner._id, name: "FashionHub Lagos", slug: "fashionhub-lagos", category: "Fashion", whatsappNumber: "+2348012345678", city: "Lagos", state: "Lagos", onboardingCompleted: true, onboardingStep: 8 });
 await Membership.create({ userId: owner._id, businessId: business._id, role: "OWNER", permissions: ["*"] });
 await seedDefaultCategories(business._id);
-const category = await Category.create({ businessId: business._id, name: "Sneakers", slug: "sneakers", sortOrder: 100 });
+await seedDefaultBusinessCategories(business._id);
+const category = await ProductCategory.create({ businessId: business._id, name: "Sneakers", slug: "sneakers", sortOrder: 100 });
 await Product.create([
   { businessId: business._id, categoryId: category._id, name: "Nike Air Max", slug: "nike-air-max", description: "Authentic Nike Air Max sneakers.", price: 85000, stockQuantity: 20, images: ["https://example.com/nike.jpg"] },
   { businessId: business._id, categoryId: category._id, name: "Classic Sneakers", slug: "classic-sneakers", description: "Everyday classic sneakers for Lagos style.", price: 45000, stockQuantity: 35, images: ["https://example.com/sneakers.jpg"] }

@@ -11,7 +11,7 @@ const productSchema = new Schema(
     compareAtPrice: Number,
     currency: { type: String, default: "NGN" },
     sku: String,
-    categoryId: { type: Types.ObjectId, ref: "Category", index: true },
+    categoryId: { type: Types.ObjectId, ref: "ProductCategory", index: true },
     productType: { type: String, default: "PHYSICAL" },
     trackInventory: { type: Boolean, default: true },
     stockQuantity: { type: Number, default: 0, min: 0 },

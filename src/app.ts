@@ -11,6 +11,7 @@ import { errorHandler } from "./middleware/errorHandler.js";
 import { analyticsRoutes } from "./modules/analytics/analytics.routes.js";
 import { authRoutes } from "./modules/auth/auth.routes.js";
 import { businessRoutes } from "./modules/businesses/business.routes.js";
+import { businessCategoryRoutes } from "./modules/business-categories/business-category.routes.js";
 import { categoryRoutes } from "./modules/categories/category.routes.js";
 import { checkoutRoutes } from "./modules/checkout/checkout.routes.js";
 import { customerRoutes } from "./modules/customers/customer.routes.js";
@@ -46,13 +47,21 @@ export function createApp() {
   app.use("/api/v1/auth", authRoutes);
   app.use("/api/v1/locations", locationRoutes);
   app.use("/api/v1/archive", archiveRoutes);
-  
+
+  // Public storefront & onboarding routes (mounted BEFORE their protected
+  // prefix equivalents so specific paths like /categories/suggest are routed
+  // here instead of being captured by the authenticated category router).
+  app.use("/api/v1", publicRoutes);
+  app.use("/api/v1", checkoutRoutes);
+
   // Protected Routes - require verified email
   app.use("/api/v1/users", requireAuth, requireVerifiedEmail, userRoutes);
   app.use("/api/v1/business", requireAuth, requireVerifiedEmail, businessRoutes);
+  app.use("/api/v1/business-categories", requireAuth, requireVerifiedEmail, businessCategoryRoutes);
   app.use("/api/v1/storefront", requireAuth, requireVerifiedEmail, storefrontRoutes);
   app.use("/api/v1/products", requireAuth, requireVerifiedEmail, productRoutes);
   app.use("/api/v1/categories", requireAuth, requireVerifiedEmail, categoryRoutes);
+  app.use("/api/v1/product-categories", requireAuth, requireVerifiedEmail, categoryRoutes);
   app.use("/api/v1/customers", requireAuth, requireVerifiedEmail, customerRoutes);
   app.use("/api/v1/orders", requireAuth, requireVerifiedEmail, orderRoutes);
   app.use("/api/v1/discounts", requireAuth, requireVerifiedEmail, discountRoutes);
@@ -63,10 +72,6 @@ export function createApp() {
   app.use("/api/v1/notifications", requireAuth, requireVerifiedEmail, notificationRoutes);
   app.use("/api/v1/subscriptions", requireAuth, requireVerifiedEmail, subscriptionRoutes);
   app.use("/api/v1/whatsapp", requireAuth, requireVerifiedEmail, whatsappRoutes);
-
-  // Public storefront & checkout routes (no verification required)
-  app.use("/api/v1", publicRoutes);
-  app.use("/api/v1", checkoutRoutes);
 
   if (!isProduction) app.use("/docs", swaggerUi.serve, swaggerUi.setup(openApiDocument));
   app.use(errorHandler);

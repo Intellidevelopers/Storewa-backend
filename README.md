@@ -16,3 +16,5 @@ Configure Paystack to send webhooks to:
 `POST https://api.storewa.com/api/v1/webhooks/paystack`
 
 The webhook uses Paystack's `x-paystack-signature` HMAC SHA-512 verification against `PAYSTACK_WEBHOOK_SECRET` or `PAYSTACK_SECRET_KEY`, stores webhook receipts, verifies `charge.success` with Paystack, updates transactions/orders idempotently, and deducts reserved inventory only once.
+
+

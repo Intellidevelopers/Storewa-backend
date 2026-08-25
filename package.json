@@ -12,6 +12,7 @@
     "start": "node dist/server.js",
     "worker": "tsx src/jobs/worker.ts",
     "seed": "tsx src/seed.ts",
+    "seed:categories": "tsx src/seedCategories.ts",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"
   },

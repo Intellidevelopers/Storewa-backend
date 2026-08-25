@@ -12,12 +12,18 @@ const businessSettingsSchema = z
 export const createBusinessSchema = z.object({
   body: z.object({
     name: z.string().min(2),
+    slug: z.string().regex(/^[a-z0-9][a-z0-9-]{2,29}$/).optional(),
     category: z.string().optional(),
     whatsappNumber: z.string().optional(),
     phone: z.string().optional(),
     email: z.string().email().optional(),
     city: z.string().optional(),
-    state: z.string().optional()
+    state: z.string().optional(),
+    address: z.string().optional(),
+    country: z.string().optional(),
+    currency: z.string().optional(),
+    timezone: z.string().optional(),
+    logo: z.string().url().optional()
   })
 });
 
